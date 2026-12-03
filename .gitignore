@@ -1,0 +1,16 @@
+# python
+__pycache__/
+*.pyc
+
+# local environment
+.venv/
+.ffpath
+
+# generated material that is rebuilt by the scripts in work/
+work/frames/
+work/intro/
+work/qc/
+work/ref/
+work/*.wav
+work/*.png
+work/assets/corridor_src.png
