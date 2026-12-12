@@ -44,7 +44,7 @@ print("corridor_src", corr.size)
 src = "SnapTik.Net_7712496468069862676_hd.mp4"
 for f in os.listdir("work/intro"):
     os.remove(os.path.join("work/intro", f))
-subprocess.run([FF, "-y", "-i", src, "-t", "1.56", "-vf",
+subprocess.run([FF, "-y", "-i", src, "-t", "1.95", "-vf",
                 "fps=30,scale=720:1280:flags=lanczos",
                 "work/intro/i%03d.png"], check=True,
                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

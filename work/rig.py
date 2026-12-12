@@ -41,6 +41,7 @@ LANDMARKS = {
         "chest": (212, 380),
         "hip": (215, 600),
         "head_c": (185, 100),
+        "head_top": (185, 4),
         "shoulder_sl": (110, 218),
         "elbow_sl": (72, 415),
         "wrist_sl": (52, 505),
@@ -59,6 +60,7 @@ LANDMARKS = {
         "chest": (300, 370),
         "hip": (300, 575),
         "head_c": (310, 92),
+        "head_top": (305, 0),
         "shoulder_sl": (250, 265),
         "elbow_sl": (207, 492),
         "wrist_sl": (112, 372),
@@ -233,9 +235,9 @@ class Rig:
         return m
 
     # ------------------------------------------------------------------
-    def deform(self, pose):
+    def deform(self, pose, mats=None):
         """where every control point ends up"""
-        m = self.matrices(pose)
+        m = mats or self.matrices(pose)
         P = np.stack([self.gx.ravel(), self.gy.ravel(),
                       np.ones(self.gx.size, np.float32)], 1).astype(np.float64)
         out = np.zeros_like(P)
@@ -246,7 +248,37 @@ class Rig:
         return out[:, 0].reshape(self.shape), out[:, 1].reshape(self.shape)
 
     # ------------------------------------------------------------------
-    def warp(self, pose, scale=1.0, out_size=None):
+    def weights_at(self, x, y):
+        """the bone weights at a point of the picture"""
+        gx = x / GRID
+        gy = y / GRID
+        j = int(np.clip(gx, 0, self.shape[1] - 2))
+        i = int(np.clip(gy, 0, self.shape[0] - 2))
+        fx = gx - j
+        fy = gy - i
+        w = np.zeros(len(self.bones), np.float64)
+        for di, dj, ww in ((0, 0, (1 - fx) * (1 - fy)), (0, 1, fx * (1 - fy)),
+                           (1, 0, (1 - fx) * fy), (1, 1, fx * fy)):
+            idx = (i + di) * self.shape[1] + (j + dj)
+            w += ww * self.w[idx]
+        return w
+
+    # ------------------------------------------------------------------
+    def deform_landmarks(self, pose, mats=None):
+        """where the landmarks end up, so a figure can be held in place"""
+        m = mats or self.matrices(pose)
+        out = {}
+        for name, (x, y) in self.pts.items():
+            w = self.weights_at(x, y)
+            p = np.array([x, y, 1.0])
+            d = np.zeros(2)
+            for i, b in enumerate(self.bones):
+                d += w[i] * ((p @ m[b["name"]].T)[:2] - p[:2])
+            out[name] = (float(p[0] + d[0]), float(p[1] + d[1]))
+        return out
+
+    # ------------------------------------------------------------------
+    def warp(self, pose, scale=1.0, out_size=None, mats=None):
         """the character in a pose, drawn at `scale` times its own size"""
         key = round(scale, 4)
         cache = getattr(self, "_cache", None)
@@ -256,10 +288,14 @@ class Rig:
             w = max(1, int(round(self.size[0] * scale)))
             h = max(1, int(round(self.size[1] * scale)))
             src = self.im.resize((w, h), Image.LANCZOS)
-            cache[key] = (src, np.asarray(src).astype(np.float32))
+            cache[key] = (src, np.asarray(src))
+            # only the last couple of sizes are kept, a big figure takes
+            # a lot of memory
+            while len(cache) > 2:
+                cache.pop(next(iter(cache)))
         src, arr = cache[key]
 
-        dxp, dyp = self.deform(pose)
+        dxp, dyp = self.deform(pose, mats)
         dxp = (dxp - self.gx) * scale
         dyp = (dyp - self.gy) * scale
         # the field is built on the control grid, so it has to be sampled
@@ -283,7 +319,8 @@ class Rig:
 
         out = np.zeros((h, w, 4), np.float32)
         for c in range(4):
-            out[..., c] = ndimage.map_coordinates(arr[..., c], [src_y, src_x],
+            out[..., c] = ndimage.map_coordinates(arr[..., c].astype(np.float32),
+                                                  [src_y, src_x],
                                                   order=1, mode="nearest")
         if out_size is not None and out_size != (w, h):
             out = np.asarray(Image.fromarray(out.astype(np.uint8), "RGBA")
